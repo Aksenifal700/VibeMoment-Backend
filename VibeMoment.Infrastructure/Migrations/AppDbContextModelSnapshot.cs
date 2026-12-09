@@ -180,6 +180,9 @@ namespace VibeMoment.Infrastructure.Migrations
                     b.Property<byte[]>("Avatar")
                         .HasColumnType("bytea");
 
+                    b.Property<string>("AvatarBlobName")
+                        .HasColumnType("text");
+
                     b.Property<string>("Bio")
                         .HasMaxLength(400)
                         .HasColumnType("character varying(400)");
