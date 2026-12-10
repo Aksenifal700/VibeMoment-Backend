@@ -6,7 +6,7 @@ namespace VibeMoment.BusinessLogic.Interfaces.Services;
 public interface IPhotoService
 {
     Task<PhotoDto> GetPhotoAsync(Guid id);
-    Task<PhotoDto> UploadPhotoAsync(UploadPhotoDto dto, Stream content, string contentType);
+    Task<PhotoDto> UploadPhotoAsync(UploadPhotoDto dto, Stream content);
     Task<FileContentDto> GetPhotoContentAsync(Guid photoId);
     Task<PhotoDto> UpdatePhotoAsync(UpdatePhotoDto dto, Guid userId);
     Task DeletePhotoAsync(Guid id, Guid currentUserId);

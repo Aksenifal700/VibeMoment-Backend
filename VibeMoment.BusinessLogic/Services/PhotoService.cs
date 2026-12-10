@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using VibeMoment.BusinessLogic.DTOs.Common;
 using VibeMoment.BusinessLogic.DTOs.Photo;
 using VibeMoment.BusinessLogic.Exceptions;
+using VibeMoment.BusinessLogic.Helpers;
 using VibeMoment.BusinessLogic.Interfaces.Repositories;
 using VibeMoment.BusinessLogic.Interfaces.Services;
 
@@ -31,14 +32,24 @@ public class PhotoService : IPhotoService
         return photo;
     }
     
-    public async Task<PhotoDto> UploadPhotoAsync(UploadPhotoDto dto, Stream content, string contentType)
+    public async Task<PhotoDto> UploadPhotoAsync(UploadPhotoDto dto, Stream content)
     {
+        var header = new byte[ImageFormatDetector.HeaderSize];
+        int read = await content.ReadAtLeastAsync(header, header.Length, throwOnEndOfStream: false);
+        
+        var detectedType = ImageFormatDetector.DetectContentType(header.AsSpan(0, read));
+
+        if (detectedType is null)
+            throw new BusinessLogicException("Only JPEG and PNG images are allowed.");
+        
+        content.Position = 0;
+        
         string blobName = $"photos-{Guid.NewGuid()}";
         
         string savedBlobName = await _fileStorageService.UploadAsync(
             content,
             blobName,
-            contentType);
+            detectedType);
         
         dto.BlobName = savedBlobName;
         
@@ -78,33 +89,9 @@ public class PhotoService : IPhotoService
        if (photo.Data is null || photo.Data.Length == 0)
            throw new NotFoundException("Photo context not found");
        
-       string contentType;
-
-       if (data.Length >= 3 &&
-           data[0] == 0xFF &&
-           data[1] == 0xD8 &&
-           data[2] == 0xFF)
-       {
-           contentType = "image/jpeg";
-       }
-       else if (data.Length >= 8 &&
-                data[0] == 0x89 &&
-                data[1] == 0x50 &&
-                data[2] == 0x4E &&
-                data[3] == 0x47 &&
-                data[4] == 0x0D &&
-                data[5] == 0x0A &&
-                data[6] == 0x1A &&
-                data[7] == 0x0A)
-       {
-           contentType = "image/png";
-       }
-       else
-       {
-           throw new BusinessLogicException(
-               "Unsupported image format.");
-       }
-
+       var contentType = ImageFormatDetector.DetectContentType(data)
+                         ?? "application/octet-stream";
+       
        return new FileContentDto
        {
            Content = new MemoryStream(data, writable: false),
@@ -141,12 +128,21 @@ public class PhotoService : IPhotoService
         if(photo.UserId != currentUserId)
             throw new ForbiddenAccessException("You do not have permission to access this resource.");
         
+        await _photoRepository.DeleteAsync(id);
+        
         if (!string.IsNullOrWhiteSpace(photo.BlobName))
-        { 
-            await _fileStorageService.DeleteAsync(photo.BlobName);
+        {
+            try
+            {
+                await _fileStorageService.DeleteAsync(photo.BlobName);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to delete blob {BlobName}", photo.BlobName);
+            }
+            
         }
         
-        await _photoRepository.DeleteAsync(id);
     }
 
     public async Task<PageResult<PhotoDto>> GetPhotosByUserIdAsync(PhotosQueryDto queryDto)

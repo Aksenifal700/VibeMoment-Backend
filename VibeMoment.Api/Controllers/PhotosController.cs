@@ -55,8 +55,7 @@ public class PhotosController : ControllerBase
 
         var result = await _photoService.UploadPhotoAsync(
             uploadDto,
-            stream,
-            request.Photo.ContentType);
+            stream);
         
         var response = _mapper.Map<PhotoResponse>(result);
 

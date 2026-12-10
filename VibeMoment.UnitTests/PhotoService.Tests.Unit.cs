@@ -275,7 +275,7 @@ public class PhotoServiceTests
     public async Task UploadPhotoAsync_ShouldUploadPhoto_WhenPhotoUploaded()
     {
         // Arrange
-        byte[] data = [1, 2, 3];
+        byte[] data = [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46];
         using var stream = new MemoryStream(data);
 
         const string contentType = "image/jpeg";
@@ -316,14 +316,13 @@ public class PhotoServiceTests
         // Act
         var result = await _photoService.UploadPhotoAsync(
             uploadDto,
-            stream,
-            contentType);
+            stream);
 
         // Assert
         Assert.Same(expectedPhoto, result);
 
         _fileStorageService.Verify(s => s.UploadAsync(
-            stream,
+            It.Is<Stream>(st => st == stream && st.Position == 0),
             It.IsAny<string>(),
             contentType,
             It.IsAny<CancellationToken>()), Times.Once);
@@ -344,7 +343,7 @@ public class PhotoServiceTests
     public async Task UploadPhotoAsync_ShouldThrow_WhenStorageUploadFails()
     {
         // Arrange
-        byte[] data = [1, 2, 3];
+        byte[] data = [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46];
         using var stream = new MemoryStream(data);
 
         const string contentType = "image/jpeg";
@@ -368,7 +367,7 @@ public class PhotoServiceTests
        
         //Act
         var exception = await Assert.ThrowsAsync<Exception>(() =>
-            _photoService.UploadPhotoAsync(uploadDto, stream, contentType));
+            _photoService.UploadPhotoAsync(uploadDto, stream));
         //Assert
         _photoRepositoryMock.Verify(
             r => r.SaveAsync(It.IsAny<UploadPhotoDto>()),
@@ -387,7 +386,7 @@ public class PhotoServiceTests
     public async Task UploadPhotoAsync_ShouldDeleteBlob_WhenSaveFails()
     {
         //Arrange
-        byte[] data = [1, 2, 3];
+        byte[] data = [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46];
         using var stream = new MemoryStream(data);
         
         const string contentType = "image/jpeg";
@@ -421,7 +420,7 @@ public class PhotoServiceTests
         
         //Act
         var exception = await Assert.ThrowsAsync<Exception>(() =>
-            _photoService.UploadPhotoAsync(uploadDto, stream, contentType));
+            _photoService.UploadPhotoAsync(uploadDto, stream));
         
         //Assert
         _fileStorageService.Verify(
@@ -438,7 +437,7 @@ public class PhotoServiceTests
     public async Task UploadPhotoAsync_ShouldPreserveSaveException_WhenCleanupFails()
     {
         //Arrange
-        byte[] data = [1, 2, 3];
+        byte[] data = [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46];
         using var stream = new MemoryStream(data);
         
         const string contentType = "image/jpeg";
@@ -476,7 +475,7 @@ public class PhotoServiceTests
 
     // Act
     var exception = await Assert.ThrowsAsync<Exception>(() =>
-        _photoService.UploadPhotoAsync(uploadDto, stream, contentType));
+        _photoService.UploadPhotoAsync(uploadDto, stream));
 
     // Assert
     Assert.Same(saveException, exception);
@@ -496,5 +495,22 @@ public class PhotoServiceTests
             cleanupException,
             It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
         Times.Once);
+    }
+    
+    [Fact]
+    public async Task UploadPhotoAsync_ShouldThrow_WhenFileIsNotImage()
+    {
+        //Arange
+        using var stream = new MemoryStream("<html><script>alert(1)</script>"u8.ToArray());
+        var uploadDto = new UploadPhotoDto { Title = "Fake", UserId = Guid.NewGuid(), Data = [] };
+        
+        //Act
+        await Assert.ThrowsAsync<BusinessLogicException>(() =>
+            _photoService.UploadPhotoAsync(uploadDto, stream));
+
+        //Assert
+        _fileStorageService.Verify(s => s.UploadAsync(
+            It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<CancellationToken>()), Times.Never);
     }
 }

@@ -1,7 +1,9 @@
+using Azure;
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
 using Microsoft.Extensions.Configuration;
 using VibeMoment.BusinessLogic.DTOs.Photo;
+using VibeMoment.BusinessLogic.Exceptions;
 using VibeMoment.BusinessLogic.Interfaces.Services;
 
 namespace VibeMoment.Infrastructure.Storage;
@@ -43,15 +45,23 @@ public class BlobStorageService : IFileStorageService
     public async Task<FileContentDto> DownloadAsync(string blobName, CancellationToken cancellationToken = default)
     {
         BlobClient blobClient = _containerClient.GetBlobClient(blobName);
-        
-        var response = await blobClient.DownloadStreamingAsync(
-            cancellationToken: cancellationToken);
 
-        return new FileContentDto
+        try
         {
-            Content = response.Value.Content,
-            ContentType = response.Value.Details.ContentType
-        };
+            var response = await blobClient.DownloadStreamingAsync(
+                cancellationToken: cancellationToken);
+
+            return new FileContentDto
+            {
+                Content = response.Value.Content,
+                ContentType = response.Value.Details.ContentType
+            };
+        }
+        catch (RequestFailedException ex) when (ex.Status == 404)
+        {
+            throw new NotFoundException("Photo content not found");
+        }
+        
     }
 
     public async Task DeleteAsync(string blobName, CancellationToken cancellationToken = default)

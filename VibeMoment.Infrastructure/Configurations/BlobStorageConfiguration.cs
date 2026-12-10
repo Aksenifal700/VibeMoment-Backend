@@ -13,7 +13,7 @@ public static class BlobStorageConfiguration
     {
         services.AddAzureClients(clientBuilder =>
         {
-            clientBuilder.UseCredential(new AzureCliCredential());
+            clientBuilder.UseCredential(new DefaultAzureCredential());
             
             clientBuilder.AddBlobServiceClient(
                 new Uri(configuration["BlobStorage:ServiceUri"]
