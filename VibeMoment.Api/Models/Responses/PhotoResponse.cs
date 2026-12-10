@@ -7,5 +7,6 @@ public class PhotoResponse
     public byte[] Data { get; set; }
     public DateTime AddedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }
+    public string? ContentUrl { get; set; }
 }
     

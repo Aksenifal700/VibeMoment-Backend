@@ -30,6 +30,7 @@ public class PhotosController : ControllerBase
         var photo = await _photoService.GetPhotoAsync(id);
 
         var response = _mapper.Map<PhotoResponse>(photo);
+        SetContentUrl(response);
         return Ok(response);
     }
 
@@ -58,6 +59,7 @@ public class PhotosController : ControllerBase
             stream);
         
         var response = _mapper.Map<PhotoResponse>(result);
+        SetContentUrl(response);
 
         return CreatedAtAction(
             nameof(GetPhoto),
@@ -80,6 +82,7 @@ public class PhotosController : ControllerBase
         var updatedPhoto = await _photoService.UpdatePhotoAsync(updateDto, currentUserId);
 
         var photoResponse = _mapper.Map<PhotoResponse>(updatedPhoto);
+        SetContentUrl(photoResponse);
         return Ok(photoResponse);
     }
     
@@ -100,19 +103,12 @@ public class PhotosController : ControllerBase
         var queryDto = _mapper.Map<PhotosQueryDto>(request);
         var photos = await _photoService.GetPhotosByUserIdAsync(queryDto);
         var items = _mapper.Map<List<PhotoResponse>>(photos.Items);
+        items.ForEach(SetContentUrl);
         return Ok(new PageResult<PhotoResponse>(items, photos.TotalCount, photos.PageNumber, photos.PageSize));
     }
-
-    private async Task<UploadPhotoDto> PrepareUploadDto(UploadPhotoRequest request)
-    { 
-        using var stream = new MemoryStream();
-        await request.Photo.CopyToAsync(stream);
-
-        var uploadDto = _mapper.Map<UploadPhotoDto>(request);
-        uploadDto.Data = stream.ToArray();
-        uploadDto.FileName = request.Photo.FileName;
-        uploadDto.UserId = Guid.Parse(User.FindFirstValue("userid")!);
-        
-        return uploadDto;
+    
+    private void SetContentUrl(PhotoResponse response)
+    {
+        response.ContentUrl = Url.Action(nameof(GetPhotoContent), new { id = response.Id });
     }
 }
