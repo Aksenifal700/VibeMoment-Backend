@@ -19,7 +19,7 @@ public class PhotoProfile : Profile
         CreateMap<UploadPhotoDto, Photo>();
         CreateMap<Photo, PhotoDto>();
 
-        CreateMap<PhotoDto, PhotoResponse>();
+        CreateMap<PhotoDto, PhotoResponse>().ForMember(x => x.ContentUrl, opt => opt.Ignore());
         
         CreateMap<PhotosQueryRequest, PhotosQueryDto>();
     }

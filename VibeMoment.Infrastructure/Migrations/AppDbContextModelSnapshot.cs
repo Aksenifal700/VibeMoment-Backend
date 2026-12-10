@@ -66,6 +66,9 @@ namespace VibeMoment.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
+                    b.Property<string>("BlobName")
+                        .HasColumnType("text");
+
                     b.Property<byte[]>("Data")
                         .IsRequired()
                         .HasColumnType("bytea");
@@ -176,6 +179,9 @@ namespace VibeMoment.Infrastructure.Migrations
 
                     b.Property<byte[]>("Avatar")
                         .HasColumnType("bytea");
+
+                    b.Property<string>("AvatarBlobName")
+                        .HasColumnType("text");
 
                     b.Property<string>("Bio")
                         .HasMaxLength(400)

@@ -30,18 +30,38 @@ public class PhotosController : ControllerBase
         var photo = await _photoService.GetPhotoAsync(id);
 
         var response = _mapper.Map<PhotoResponse>(photo);
+        SetContentUrl(response);
         return Ok(response);
+    }
+
+    [AllowAnonymous]
+    [HttpGet("{id:guid}/content")]
+    public async Task<IActionResult> GetPhotoContent([FromRoute] Guid id)
+    {
+        var photo = await _photoService.GetPhotoContentAsync(id);
+        
+        Response.Headers["X-Content-Type-Options"] = "nosniff";
+        
+        return File(photo.Content, photo.ContentType);
     }
     
     [Authorize]
     [HttpPost]
     public async Task<ActionResult<PhotoResponse>> UploadPhoto([FromForm] UploadPhotoRequest request)
     {
-        var uploadDto = await PrepareUploadDto(request);
+        var uploadDto = _mapper.Map<UploadPhotoDto>(request);
+        uploadDto.FileName = request.Photo.FileName;
+        uploadDto.UserId = Guid.Parse(User.FindFirstValue("userid")!);
+        uploadDto.Data = [];
 
-        var result = await _photoService.UploadPhotoAsync(uploadDto);
+        using var stream = request.Photo.OpenReadStream();
 
+        var result = await _photoService.UploadPhotoAsync(
+            uploadDto,
+            stream);
+        
         var response = _mapper.Map<PhotoResponse>(result);
+        SetContentUrl(response);
 
         return CreatedAtAction(
             nameof(GetPhoto),
@@ -64,6 +84,7 @@ public class PhotosController : ControllerBase
         var updatedPhoto = await _photoService.UpdatePhotoAsync(updateDto, currentUserId);
 
         var photoResponse = _mapper.Map<PhotoResponse>(updatedPhoto);
+        SetContentUrl(photoResponse);
         return Ok(photoResponse);
     }
     
@@ -71,7 +92,9 @@ public class PhotosController : ControllerBase
     [HttpDelete("{id:guid}")]
     public async Task<ActionResult> DeletePhoto([FromRoute] Guid id)
     {
-        await _photoService.DeletePhotoAsync(id);
+        var currentUserId = Guid.Parse(User.FindFirst("userid")!.Value);
+        
+        await _photoService.DeletePhotoAsync(id, currentUserId);
         return NoContent();
     }
 
@@ -82,19 +105,12 @@ public class PhotosController : ControllerBase
         var queryDto = _mapper.Map<PhotosQueryDto>(request);
         var photos = await _photoService.GetPhotosByUserIdAsync(queryDto);
         var items = _mapper.Map<List<PhotoResponse>>(photos.Items);
+        items.ForEach(SetContentUrl);
         return Ok(new PageResult<PhotoResponse>(items, photos.TotalCount, photos.PageNumber, photos.PageSize));
     }
-
-    private async Task<UploadPhotoDto> PrepareUploadDto(UploadPhotoRequest request)
-    { 
-        using var stream = new MemoryStream();
-        await request.Photo.CopyToAsync(stream);
-
-        var uploadDto = _mapper.Map<UploadPhotoDto>(request);
-        uploadDto.Data = stream.ToArray();
-        uploadDto.FileName = request.Photo.FileName;
-        uploadDto.UserId = Guid.Parse(User.FindFirstValue("userid")!);
-        
-        return uploadDto;
+    
+    private void SetContentUrl(PhotoResponse response)
+    {
+        response.ContentUrl = Url.Action(nameof(GetPhotoContent), new { id = response.Id });
     }
 }

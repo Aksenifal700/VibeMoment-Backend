@@ -1,0 +1,137 @@
+name: Claude review gate
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+  id-token: write
+
+concurrency:
+  group: claude-review-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  # "false": only BLOCKING findings fail the gate (real bugs, including small ones, and security problems).
+  # "true":  SHOULD-FIX findings (best practices) fail it too.
+  STRICT_BEST_PRACTICES: "false"
+
+jobs:
+  claude-review-gate:
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+
+      - name: Claude code review
+        id: claude
+        uses: anthropics/claude-code-action@v1
+        with:
+          # Token from `claude setup-token` (Pro/Max subscription),
+          # stored in Settings → Secrets and variables → Actions
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          prompt: |
+            REPO: ${{ github.repository }}
+            PR NUMBER: ${{ github.event.pull_request.number }}
+            BASE: origin/${{ github.event.pull_request.base.ref }}
+            HEAD SHA: ${{ github.event.pull_request.head.sha }}
+
+            You are the code reviewer and merge gate for this ASP.NET Core (.NET 9) Web API
+            (projects: VibeMoment.Api / VibeMoment.BusinessLogic / VibeMoment.Infrastructure /
+            VibeMoment.UnitTests; EF Core + PostgreSQL with migrations, JWT + refresh tokens,
+            FluentValidation, Azure Blob Storage, Docker).
+
+            Review the changes in this PR: run `git diff BASE...HEAD`, and read the surrounding code,
+            callers and tests where you need them. Run `dotnet build` and `dotnet test`. A build
+            error or a failing test is BLOCKING.
+            If the repo has a CLAUDE.md or README with conventions, follow them.
+
+            Sort every finding into one of three levels:
+
+            BLOCKING (must be fixed before merge):
+              - any real bug, small ones included: wrong logic, off-by-one, wrong condition,
+                null-reference risk, wrong HTTP status, exception that becomes a 500,
+                broken async/await, duplicate writes, a resource leak, a race
+              - security: secrets in code, injection, missing [Authorize] or ownership checks,
+                unvalidated input or uploads, anything that leaks data
+              - EF Core: entity/model changes without a migration, a snapshot that doesn't match,
+                migrations that lose data
+              - build or test failures, or a change that breaks existing behaviour or the API contract
+
+            SHOULD-FIX (best practices: report them, they don't block by default):
+              - layering: business logic in controllers, EF entities leaking out of Infrastructure,
+                dependencies pointing the wrong way between projects
+              - async: missing CancellationToken pass-through, .Result/.Wait(), async void
+              - DI lifetimes (a scoped service captured by a singleton), HttpClient misuse
+              - EF Core: N+1 queries, missing AsNoTracking on reads, missing indexes for new filters,
+                non-deterministic ordering before Skip/Take, loading whole tables
+              - validation missing for new DTOs (FluentValidation), limits that don't match the DB config
+              - error handling: swallowed exceptions, catching Exception, bare `throw ex`,
+                custom exceptions the middleware doesn't map
+              - logging: no logging on failure paths, or sensitive data in logs
+              - config: hard-coded values that belong in appsettings/options, environment-specific credentials
+              - new logic with no unit tests, or tests that don't really assert anything
+              - API design: REST naming, status codes, consistent response DTOs
+              - package versions that don't match the target framework
+
+            NIT (optional, at most 5): naming, readability, dead code, small simplifications.
+
+            Only report things you can point to in this PR's changes (or code the PR breaks).
+            Don't invent problems. If you aren't sure something is a bug, say so and put it in SHOULD-FIX.
+
+            Post the review as ONE PR comment, written in English.
+            Update the previous gate comment instead of adding a new one:
+              gh pr comment <PR NUMBER> --edit-last --create-if-none --body "..."
+            (if that command fails, use `gh pr comment <PR NUMBER> --body "..."`).
+            Format: heading "Claude review gate", a one-line verdict, then sections
+            "🔴 Blocking", "🟡 Should fix (best practices)", "⚪ Nits".
+            Each item: `file:line`, what's wrong, why it matters, and a concrete fix (a short code
+            snippet if it helps). Leave out sections that have nothing in them.
+
+            Then return the structured result with the number of findings at each level.
+          claude_args: |
+            --model claude-opus-5-5
+            --max-turns 50
+            --allowedTools "Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(gh pr comment:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(dotnet build:*),Bash(dotnet test:*),Bash(dotnet restore:*),Read,Glob,Grep"
+            --json-schema '{"type":"object","properties":{"blocking_count":{"type":"integer"},"should_fix_count":{"type":"integer"},"nit_count":{"type":"integer"},"summary":{"type":"string"}},"required":["blocking_count","should_fix_count","nit_count","summary"]}'
+
+      - name: Enforce gate
+        env:
+          RESULT: ${{ steps.claude.outputs.structured_output }}
+        run: |
+          echo "Claude result: $RESULT"
+          if [ -z "$RESULT" ]; then
+            echo "::error::Claude did not return a result."
+            exit 1
+          fi
+          BLOCKING=$(echo "$RESULT" | jq -r '.blocking_count')
+          SHOULD_FIX=$(echo "$RESULT" | jq -r '.should_fix_count')
+          NITS=$(echo "$RESULT" | jq -r '.nit_count')
+          echo "Blocking: $BLOCKING, should-fix: $SHOULD_FIX, nits: $NITS"
+          if [ "$BLOCKING" != "0" ]; then
+            echo "::error::Claude found $BLOCKING blocking issue(s). See the PR comment, fix them and push again."
+            exit 1
+          fi
+          if [ "$STRICT_BEST_PRACTICES" = "true" ] && [ "$SHOULD_FIX" != "0" ]; then
+            echo "::error::Claude found $SHOULD_FIX best-practice issue(s), and strict mode is on."
+            exit 1
+          fi
+          if [ "$SHOULD_FIX" != "0" ]; then
+            echo "::warning::$SHOULD_FIX best-practice issue(s) to look at (not blocking)."
+          fi
+          echo "Claude review passed."
