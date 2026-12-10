@@ -20,7 +20,7 @@ public class UploadPhotoValidator : AbstractValidator<UploadPhotoRequest>
         
         RuleFor(x => x.Photo.ContentType)
             .Must(t => AllowedTypes.Contains(t))
-            .WithMessage("Only JPEG and PNG images are allowd")
+            .WithMessage("Only JPEG and PNG images are allowed")
             .When(x => x.Photo is not null);
     }
 }

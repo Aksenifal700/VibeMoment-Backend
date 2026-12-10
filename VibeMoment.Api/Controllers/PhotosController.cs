@@ -40,6 +40,8 @@ public class PhotosController : ControllerBase
     {
         var photo = await _photoService.GetPhotoContentAsync(id);
         
+        Response.Headers["X-Content-Type-Options"] = "nosniff";
+        
         return File(photo.Content, photo.ContentType);
     }
     

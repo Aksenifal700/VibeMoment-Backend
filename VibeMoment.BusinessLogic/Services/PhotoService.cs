@@ -81,13 +81,22 @@ public class PhotoService : IPhotoService
 
        if (!string.IsNullOrWhiteSpace(photo.BlobName))
        {
-           return await _fileStorageService.DownloadAsync(photo.BlobName);
+           var file = await _fileStorageService.DownloadAsync(photo.BlobName);
+           
+           if (file.ContentType is not ("image/jpeg" or "image/png"))
+               return new FileContentDto
+               {
+                   Content = file.Content,
+                   ContentType =  "application/octet-stream"
+               };
+           
+           return file;
        }
        
        var data = photo.Data;
        
        if (photo.Data is null || photo.Data.Length == 0)
-           throw new NotFoundException("Photo context not found");
+           throw new NotFoundException("Photo content not found");
        
        var contentType = ImageFormatDetector.DetectContentType(data)
                          ?? "application/octet-stream";
